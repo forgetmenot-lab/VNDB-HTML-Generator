@@ -135,35 +135,82 @@ function splitReviewLine(line) {
   return chunks;
 }
 
-async function translateReviewWithMyMemory(text, fetch) {
-  if (Array.from(text).length > 5000) throw new Error("REVIEW_TOO_LONG");
-  const signal = AbortSignal.timeout(45000);
-  const lines = [];
-  for (const line of text.split(/\r\n?|\n/)) {
-    let translated = "";
-    for (const chunk of splitReviewLine(line)) {
-      if (!chunk.trim()) {
-        translated += chunk;
-        continue;
-      }
-      const url = new URL("https://api.mymemory.translated.net/get");
-      url.searchParams.set("langpair", "ja|ko");
-      url.searchParams.set("q", chunk);
+const MEMORY_ERRORS = new Set([
+  "REVIEW_TOO_LONG", "QUOTA_EXCEEDED", "REVIEW_TIMEOUT", "REQUEST_TIMEOUT",
+  "NETWORK_ERROR", "SERVICE_UNAVAILABLE", "HTTP_ERROR", "INVALID_RESPONSE",
+  "EMPTY_RESPONSE", "TRANSLATION_FAILED"
+]);
+
+async function translateMemoryChunk(chunk, fetch, reviewSignal) {
+  const url = new URL("https://api.mymemory.translated.net/get");
+  url.searchParams.set("langpair", "ja|ko");
+  url.searchParams.set("q", chunk);
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const timeout = AbortSignal.timeout(12000);
+    const signal = AbortSignal.any([reviewSignal, timeout]);
+    try {
       const response = await fetch(url, { signal, size: 128 * 1024, redirect: "error" });
       if (response.status === 429) throw new Error("QUOTA_EXCEEDED");
-      if (!response.ok) throw new Error("TRANSLATION_FAILED");
+      if (response.status >= 500) throw new Error("SERVICE_UNAVAILABLE");
+      if (!response.ok) throw Object.assign(new Error("HTTP_ERROR"), { status: response.status });
       const data = await response.json();
-      if (data.quotaFinished || Number(data.responseStatus) === 429) throw new Error("QUOTA_EXCEEDED");
-      const result = data.responseData?.translatedText;
-      if (Number(data.responseStatus) !== 200 || typeof result !== "string" || !result.trim() ||
-          /MYMEMORY WARNING|PLEASE SELECT TWO DISTINCT LANGUAGES/i.test(result)) {
+      const status = Number(data?.responseStatus);
+      const result = data?.responseData?.translatedText;
+      if (data?.quotaFinished || status === 429 || /MYMEMORY WARNING/i.test(result)) {
+        throw new Error("QUOTA_EXCEEDED");
+      }
+      if (status >= 500) throw new Error("SERVICE_UNAVAILABLE");
+      if (!Number.isInteger(status) || status < 100 || status > 599) throw new Error("INVALID_RESPONSE");
+      if (status !== 200 || /PLEASE SELECT TWO DISTINCT LANGUAGES/i.test(result)) {
         throw new Error("TRANSLATION_FAILED");
       }
-      translated += result;
+      if (typeof result !== "string" || !result.trim()) throw new Error("EMPTY_RESPONSE");
+      return result;
+    } catch (error) {
+      if (reviewSignal.aborted) throw new Error("REVIEW_TIMEOUT");
+      let reason = error.message;
+      if (timeout.aborted || ["AbortError", "TimeoutError"].includes(error.name)) reason = "REQUEST_TIMEOUT";
+      else if (error.name === "SyntaxError" || error.type === "max-size") reason = "INVALID_RESPONSE";
+      else if (!MEMORY_ERRORS.has(reason)) reason = "NETWORK_ERROR";
+      if (attempt === 2 || !["REQUEST_TIMEOUT", "NETWORK_ERROR", "SERVICE_UNAVAILABLE"].includes(reason)) {
+        throw Object.assign(new Error(reason), { status: error.status });
+      }
+      await wait(600);
+      if (reviewSignal.aborted) throw new Error("REVIEW_TIMEOUT");
     }
-    lines.push(translated);
   }
-  return lines.join("\n");
+}
+
+async function translateReviewWithMyMemory(text, fetch) {
+  if (Array.from(text).length > 5000) throw new Error("REVIEW_TOO_LONG");
+  const controller = new AbortController();
+  const deadline = AbortSignal.timeout(90000);
+  const signal = AbortSignal.any([controller.signal, deadline]);
+  const parts = text.split(/\r\n?|\n/).flatMap((line, index) =>
+    [...(index ? ["\n"] : []), ...splitReviewLine(line)]);
+  // 두 요청을 동시에 처리하되 각 결과는 원래 위치에 저장한다.
+  let next = 0;
+  async function translateNext() {
+    while (next < parts.length && !signal.aborted) {
+      const index = next++;
+      if (!parts[index].trim()) continue;
+      try {
+        parts[index] = await translateMemoryChunk(parts[index], fetch, signal);
+      } catch (error) {
+        // 남은 요청을 중단하되 먼저 실패한 요청의 원인을 유지한다.
+        if (controller.signal.aborted) return;
+        controller.abort();
+        throw error;
+      }
+    }
+  }
+  try {
+    await Promise.all([translateNext(), translateNext()]);
+    if (deadline.aborted) throw new Error("REVIEW_TIMEOUT");
+    return parts.join("");
+  } finally {
+    controller.abort();
+  }
 }
 
 function getGeminiBlockReason(data) {
@@ -294,10 +341,12 @@ function startServer() {
       const translated = await translateReviewWithMyMemory(text, fetch);
       return res.json({ translated });
     } catch (error) {
-      const reason = ["REVIEW_TOO_LONG", "QUOTA_EXCEEDED"].includes(error.message)
-        ? error.message : "TRANSLATION_FAILED";
-      writeLog("WARN", "mymemory_review_failed", { reason });
-      return res.status(reason === "QUOTA_EXCEEDED" ? 429 : 502).json({ error: reason });
+      const reason = MEMORY_ERRORS.has(error.message) ? error.message : "TRANSLATION_FAILED";
+      const httpStatus = Number.isInteger(error.status) && error.status >= 400 && error.status <= 599
+        ? error.status : undefined;
+      writeLog("WARN", "mymemory_review_failed", { reason, httpStatus });
+      const status = reason === "QUOTA_EXCEEDED" ? 429 : reason.endsWith("_TIMEOUT") ? 504 : 502;
+      return res.status(status).json({ error: reason, httpStatus });
     }
   });
 

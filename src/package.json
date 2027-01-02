@@ -1,6 +1,6 @@
 {
   "name": "vndb-html-generator",
-  "version": "1.51.0",
+  "version": "1.52.0",
   "description": "VN Post Maker",
   "author": "YourName",
   "main": "main.js",
@@ -41,7 +41,7 @@
       "icon": "icon.ico"
     },
     "portable": {
-      "artifactName": "VN-Post-Maker-v1.51.exe"
+      "artifactName": "VN-Post-Maker-v1.52.exe"
     }
   }
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>VN Post Maker v1.51</title>
+<title>VN Post Maker v1.52</title>
 <style>
   :root{color-scheme:dark;}
   :root {
@@ -173,7 +173,7 @@
 
 <!-- 헤더 -->
 <div class="app-header">
-  <h1>VN Post Maker <span>v1.51</span></h1>
+  <h1>VN Post Maker <span>v1.52</span></h1>
   <div class="server-status">
     <div class="status-dot" id="proxyDot"></div>
     <span class="status-text" id="proxyText">확인 중...</span>
@@ -1279,6 +1279,19 @@ ${bodies.join("\n<hr>\n")}
 </div></details>\n`;
 }
 
+const MYMEMORY_ERRORS = {
+  REVIEW_TOO_LONG: "리뷰가 5,000자를 초과했습니다",
+  QUOTA_EXCEEDED: "사용 한도 초과",
+  REVIEW_TIMEOUT: "리뷰 전체 시간 초과 (90초)",
+  REQUEST_TIMEOUT: "부분 번역 응답 시간 초과 (12초, 재시도 포함)",
+  NETWORK_ERROR: "네트워크 연결 실패",
+  SERVICE_UNAVAILABLE: "서비스 일시 장애",
+  HTTP_ERROR: "HTTP 요청 오류",
+  INVALID_RESPONSE: "응답 형식 오류 또는 크기 초과",
+  EMPTY_RESPONSE: "번역 결과가 비어 있습니다",
+  TRANSLATION_FAILED: "번역 요청 처리 실패"
+};
+
 async function translateReviews(reviews, apiKey, useMyMemory) {
   const result = [];
   for (const review of reviews) {
@@ -1296,22 +1309,26 @@ async function translateReviews(reviews, apiKey, useMyMemory) {
       }
     }
     if (!translated && !blocked && useMyMemory) {
+      log(`리뷰 ${index} · MyMemory 번역 시도 중…`, "run");
       try {
         const response = await fetch(LOCAL_SERVER + "/review/mymemory", {
           method: "POST", headers: { "Content-Type": "application/json", "X-VNDB-App": "1" },
-          body: JSON.stringify({ text }), signal: AbortSignal.timeout(50000)
+          body: JSON.stringify({ text }), signal: AbortSignal.timeout(95000)
         });
         const data = await response.json();
-        if (data.error === "QUOTA_EXCEEDED") {
-          useMyMemory = false;
-          log("MyMemory 사용 한도에 도달했습니다.", "fail");
-        }
         if (response.ok && typeof data.translated === "string" && data.translated.trim()) {
           translated = data.translated;
           log(`리뷰 ${index} · MyMemory 번역 완료`, "ok");
+        } else {
+          if (data.error === "QUOTA_EXCEEDED") useMyMemory = false;
+          const reason = MYMEMORY_ERRORS[data.error] || (response.ok ? "빈 응답" : `HTTP ${response.status}`);
+          const status = Number.isInteger(data.httpStatus) ? ` (HTTP ${data.httpStatus})` : "";
+          log(`리뷰 ${index} · MyMemory 번역 실패 · ${reason}${status}`, "fail");
         }
-      } catch {
-        log("MyMemory 연결 실패", "fail");
+      } catch (error) {
+        const reason = ["TimeoutError", "AbortError"].includes(error.name) ? "앱 응답 대기 시간 초과"
+          : error.name === "SyntaxError" ? "응답 형식 오류" : "앱 내 서버 연결 실패";
+        log(`리뷰 ${index} · MyMemory 번역 실패 · ${reason}`, "fail");
       }
     }
     if (!translated) log(`리뷰 ${index} · 일본어 원문 사용`, "ok");

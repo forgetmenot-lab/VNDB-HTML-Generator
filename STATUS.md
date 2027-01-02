@@ -1,8 +1,14 @@
 # STATUS.md — 현재 작업 상태
 
-> GitHub 공개 버전은 [v1.51](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/tag/v1.51)입니다.
+> GitHub 공개 버전은 [v1.52](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/tag/v1.52)입니다.
 
 ---
+
+## v1.52 릴리스
+
+- Windows x64 포터블 `src/dist/VN-Post-Maker-v1.52.exe` · 제품 버전 `1.52.0` · 코드 서명 없음
+- SHA-256 `10FDBB5FC667D01F6028A34C5980ADC3DB19C43E1C1930DFEB3189948F59FC26`
+- 소스와 패키지에서 MyMemory 진행 로그, 실패 사유 10종, 최대 2개 요청, 번역 순서, 재시도와 한도 초과 시 중단을 모의 응답으로 확인했습니다.
 
 ## v1.51 릴리스
 

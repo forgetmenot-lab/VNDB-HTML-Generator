@@ -2,9 +2,15 @@
 
 VNDB 주소를 입력하고 **생성**을 누르면 kone.gg에 붙여넣을 HTML을 클립보드에 복사합니다. VNDB와 에로스케이프 중에서 출력 모드를 선택할 수 있습니다.
 
-**[Windows x64용 VN Post Maker v1.51 다운로드](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/download/v1.51/VN-Post-Maker-v1.51.exe)** · [릴리스 정보](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/tag/v1.51)
+**[Windows x64용 VN Post Maker v1.52 다운로드](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/download/v1.52/VN-Post-Maker-v1.52.exe)** · [릴리스 정보](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/tag/v1.52)
 
 다운로드한 EXE는 설치 없이 실행할 수 있습니다. 기존 VNDB HTML Generator 사용자는 이전 앱을 종료한 후 새 EXE를 실행하세요. 기존 사용자 설정을 불러옵니다.
+
+## v1.52 변경사항
+
+- 에로스케이프 리뷰마다 MyMemory 번역 시도와 실패 사유를 진행 로그에 표시합니다. 사용 한도 초과, 서비스 장애, 연결 오류, 부분 요청과 리뷰 전체의 시간 초과를 구분합니다.
+- 긴 리뷰는 최대 두 부분을 동시에 번역하고 원래 순서와 줄바꿈을 유지합니다. 일시적인 오류가 난 부분만 한 번 재시도합니다. 요청당 12초, 리뷰 한 건당 최대 90초까지 기다립니다.
+- 번역이 끝나지 않은 리뷰는 일본어 원문으로 표시하고, 이미 번역한 리뷰는 한국어로 유지합니다.
 
 ## v1.51 변경사항
 
@@ -72,7 +78,7 @@ Gemini 키가 있으면 먼저 리뷰를 번역합니다. 키가 없거나 번�
 cd src
 npm ci
 npm start          # 개발 실행
-npm run build -- --publish never  # dist/VN-Post-Maker-v1.51.exe
+npm run build -- --publish never  # dist/VN-Post-Maker-v1.52.exe
 ```
 
 ---

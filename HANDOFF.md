@@ -6,7 +6,7 @@
 
 ## 현재 상태
 
-GitHub의 [VN Post Maker v1.51](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/tag/v1.51) 릴리스에 Windows 포터블 EXE를 제공합니다. 검증 범위는 [STATUS.md](STATUS.md), 사용 순서는 [README.md](README.md)에 있습니다.
+GitHub의 [VN Post Maker v1.52](https://github.com/forgetmenot-lab/VN-Post-Maker/releases/tag/v1.52) 릴리스에 Windows 포터블 EXE를 제공합니다. 검증 범위는 [STATUS.md](STATUS.md), 사용 순서는 [README.md](README.md)에 있습니다.
 
 ---
 
@@ -77,7 +77,7 @@ VNDB 단일 입력 (run())
 - `img_save_path`는 사용자별 localStorage에 저장해 재실행 시 복원. 소스나 배포 EXE에는 실제 경로가 포함되지 않음
 - `overview_open`은 작품 소개 시작 상태를 사용자별로 저장하며, 값이 없을 때는 펼침이 기본
 - Node.js 22.12 이상에서 저장소 루트의 `node verify.cjs` 실행 후 `src`에서 `npm ci` 및 `npm run build -- --publish never` 실행
-- 출력 파일은 `dist/VN-Post-Maker-v1.51.exe`입니다. 기존 `vndb-html-generator` 사용자 프로필이 있으면 앱 시작 시 해당 경로를 사용합니다.
+- 출력 파일은 `dist/VN-Post-Maker-v1.52.exe`입니다. 기존 `vndb-html-generator` 사용자 프로필이 있으면 앱 시작 시 해당 경로를 사용합니다.
 
 ---
 

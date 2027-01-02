@@ -15,9 +15,9 @@ for (const [name, code] of [['main.js', main], ['multi_mode.js', multiRef], ['re
   new vm.Script(code, { filename: name });
 }
 
-assert.equal(pkg.version, '1.51.0');
+assert.equal(pkg.version, '1.52.0');
 assert.equal(pkg.build.productName, 'VN Post Maker');
-assert.equal(pkg.build.portable.artifactName, 'VN-Post-Maker-v1.51.exe');
+assert.equal(pkg.build.portable.artifactName, 'VN-Post-Maker-v1.52.exe');
 assert.ok(main.indexOf('app.setPath("userData", previousProfile)') < main.indexOf('app.requestSingleInstanceLock()'));
 assert.ok(main.includes('app.setPath("userData", previousProfile)'));
 const lock = JSON.parse(fs.readFileSync(path.join(src, 'package-lock.json'), 'utf8'));
@@ -30,8 +30,8 @@ assert.ok(main.includes('gemini_request_failed'));
 assert.ok(main.includes('path.join(app.getPath("userData"), "logs")'));
 assert.ok(main.includes('REDACTED_API_KEY'));
 assert.ok(main.includes('입력 순서와 줄 수를 반드시 유지한다'));
-assert.ok(html.includes('VN Post Maker v1.51</title>'));
-assert.ok(html.includes('VN Post Maker <span>v1.51</span>'));
+assert.ok(html.includes('VN Post Maker v1.52</title>'));
+assert.ok(html.includes('VN Post Maker <span>v1.52</span>'));
 assert.ok(html.includes('`${LOCAL_SERVER}/health`'));
 assert.ok(html.includes('openLogFolder()'));
 assert.ok(html.includes('서버 확인 재시도 중'));
@@ -149,7 +149,7 @@ for (const refCode of [multiRef, releaseRef]) {
   }
 }
 
-console.log('PASS: v1.51 syntax, versions, local health check, diagnostics, reference parity and HTML output.');
+console.log('PASS: v1.52 syntax, versions, local health check, diagnostics, reference parity and HTML output.');
 
 const { parseTable, buildQuery, registerEgs } = require('./src/erogamescape');
 const sample = { vnId: 'v12288', title: 'ナマイキデレーション', reviews: true };
@@ -509,9 +509,25 @@ async function verifyFlows() {
   const fallback=await ctx.translateReviews(quoted.reviews,'',true);
   assert.equal(fallback[1].text,quoted.reviews[1].text);
   assert.equal(fallback[0].text,'첫 리뷰 번역');
+  ctx.log=message=>logMessages.push(message);
+  for (const [error,reason] of Object.entries({
+    REVIEW_TIMEOUT:'리뷰 전체 시간 초과', REQUEST_TIMEOUT:'부분 번역 응답 시간 초과',
+    QUOTA_EXCEEDED:'사용 한도 초과', NETWORK_ERROR:'네트워크 연결 실패',
+    SERVICE_UNAVAILABLE:'서비스 일시 장애', HTTP_ERROR:'HTTP 요청 오류',
+    INVALID_RESPONSE:'응답 형식 오류', EMPTY_RESPONSE:'번역 결과가 비어',
+    REVIEW_TOO_LONG:'리뷰가 5,000자', TRANSLATION_FAILED:'번역 요청 처리 실패'
+  })) {
+    ctx.fetch=async()=>({ok:false,json:async()=>({error})});
+    const [review]=await ctx.translateReviews([quoted.reviews[0]],'',true);
+    assert.equal(review.text,quoted.reviews[0].text);
+    assert.match(logMessages.at(-3),/리뷰 1 · MyMemory 번역 시도/);
+    assert.ok(logMessages.at(-2).includes('MyMemory 번역 실패 · '+reason),error+' '+logMessages.at(-2));
+    assert.equal(logMessages.at(-1),'리뷰 1 · 일본어 원문 사용');
+  }
+  ctx.log=originalLog;
 }
 
-verifyFlows().then(()=>console.log('PASS: v1.51 VNDB links, EGS import, POVs, review translation, mode lock, copy and recovery.'))
+verifyFlows().then(()=>console.log('PASS: v1.52 VNDB links, EGS import, POVs, review translation, mode lock, copy and recovery.'))
   .catch(error=>{console.error(error);process.exitCode=1;});
 
 // 실제 키와 네트워크 없이 Electron 서버의 라우트, 재시도, 로그 보존을 검사한다.
@@ -539,7 +555,7 @@ async function verifyServer() {
   let next;
   let profile;
   const context=vm.createContext({
-    __dirname:src, console:{log(){},error:console.error}, URL, AbortSignal, Buffer,
+    __dirname:src, console:{log(){},error:console.error}, URL, AbortSignal, AbortController, Buffer,
     require(name){
       if(name==='electron')return {app:{getPath:()=> 'private-directory',getVersion:()=>pkg.version,setPath(key,dir){assert.equal(key,'userData');profile=dir;}}};
       if(name==='fs')return disk;
@@ -551,6 +567,7 @@ async function verifyServer() {
     },
     setTimeout(fn){fn();},
     async stubFetch(url,options) {
+      if (url.hostname==='api.mymemory.translated.net') return next();
       assert.equal(options.headers['x-goog-api-key'],apiKey);
       assert.ok(!String(url).includes(apiKey));
       seen.push([String(url), options.body && JSON.parse(options.body)]);
@@ -585,14 +602,51 @@ async function verifyServer() {
   await assert.rejects(context.translateReviewWithMyMemory(japanese,async url=>
     ++count===2 ? response(200,{responseStatus:429,quotaFinished:true}) : mockMemory(url)),/QUOTA_EXCEEDED/);
   assert.equal(count,2);
+  let active=0, peak=0;
+  const ordered=await context.translateReviewWithMyMemory('一\n二\n\n三\n四',async url=>{
+    active++;
+    peak=Math.max(peak,active);
+    const part=url.searchParams.get('q');
+    if (part==='一') await new Promise(resolve=>setTimeout(resolve,10));
+    active--;
+    return response(200,{responseStatus:200,responseData:{translatedText:part+'번역'}});
+  });
+  assert.equal(peak,2);
+  assert.equal(ordered,'一번역\n二번역\n\n三번역\n四번역');
+  for (const [reason,fail] of [
+    ['REQUEST_TIMEOUT',()=>{throw Object.assign(new Error('private'),{name:'AbortError'});}],
+    ['NETWORK_ERROR',()=>{throw new Error('private');}],
+    ['SERVICE_UNAVAILABLE',()=>response(503,{})]
+  ]) {
+    let attempts=0;
+    const retry=async url=>++attempts===1 ? fail() : mockMemory(url);
+    assert.equal(await context.translateReviewWithMyMemory('一',retry),'번역');
+    assert.equal(attempts,2);
+    await assert.rejects(context.translateReviewWithMyMemory('一',fail),{message:reason});
+  }
+  const expired=AbortSignal.abort();
+  await assert.rejects(context.translateMemoryChunk('一',async()=>{throw new Error('ignored');},expired),/REVIEW_TIMEOUT/);
   await assert.rejects(context.translateReviewWithMyMemory('あ'.repeat(5001),mockMemory),/REVIEW_TOO_LONG/);
   const memoryHandler=routes.get('/review/mymemory');
   const headers={'x-vndb-app':'1'};
   const memoryRequest=body=>memoryHandler({headers,body},{status(){return this;},json(data){return data;}});
   assert.equal((await memoryRequest({text:japanese,mode:'desc'})).error,'INVALID_TRANSLATION');
   assert.equal((await memoryRequest({text:'あ'.repeat(5001)})).error,'REVIEW_TOO_LONG');
+  for (const [error,reply] of [
+    ['HTTP_ERROR',()=>response(403,{})],
+    ['INVALID_RESPONSE',()=>response(200,{})],
+    ['EMPTY_RESPONSE',()=>response(200,{responseStatus:200,responseData:{translatedText:''}})],
+    ['QUOTA_EXCEEDED',()=>response(200,{responseStatus:200,responseData:{translatedText:'MYMEMORY WARNING'}})]
+  ]) {
+    let calls=0;
+    next=()=>{calls++;return reply();};
+    const result=await memoryRequest({text:content});
+    assert.equal(result.error,error);
+    if(error==='HTTP_ERROR') assert.equal(result.httpStatus,403);
+    assert.equal(calls,1);
+  }
   assert.equal(files.size,5);
-  assert.equal((await invoke('/health')).data.version,'1.51.0');
+  assert.equal((await invoke('/health')).data.version,'1.52.0');
   next=()=>response(200,{models:[model('gemini-3.6-flash'),model('gemini-4-neon'),model('gemini-3.1-pro-preview','embedContent'),model('gemini-3.1-flash-tts'),model('gemini-3.8-flash-image')]});
   assert.deepEqual([...(await invoke('/models')).data.models],['gemini-3.6-flash','gemini-4-neon']);
   next=()=>{throw new Error(content);};
